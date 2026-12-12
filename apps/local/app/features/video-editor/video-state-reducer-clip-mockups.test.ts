@@ -194,4 +194,32 @@ describe("videoStateReducer: playing Clip Mockups", () => {
       runningState: "paused",
     });
   });
+
+  it.each([
+    { name: "a Mockup selects the Mockup after it", gone: m1, next: m2 },
+    { name: "a Mockup selects the Clip after it", gone: m2, next: c2 },
+    { name: "the last Mockup selects the Clip before it", gone: m3, next: c2 },
+    { name: "a Clip selects the Mockup after it", gone: c1, next: m1 },
+  ])("deleting $name", ({ gone, next }) => {
+    const state = createInitialState({
+      currentClipId: gone,
+      runningState: "playing",
+      selectedClipsSet: new Set([gone]),
+    });
+
+    const byKey = new ReducerTester(partFilmed(), state);
+    byKey.send({ type: "press-delete" });
+    expect(byKey.getState()).toMatchObject({
+      currentClipId: next,
+      runningState: "paused",
+      selectedClipsSet: new Set([next]),
+    });
+
+    const byMenu = new ReducerTester(partFilmed(), state);
+    byMenu.send({ type: "delete-clip", clipId: gone });
+    expect(byMenu.getState()).toMatchObject({
+      runningState: "paused",
+      selectedClipsSet: new Set([next]),
+    });
+  });
 });

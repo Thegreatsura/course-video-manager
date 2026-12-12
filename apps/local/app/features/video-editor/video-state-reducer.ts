@@ -452,36 +452,35 @@ const clickClip = (
 
 /** The clip to select once the selected items are deleted. */
 const clipToSelectAfterDelete = (
-  clipIds: FrontendId[],
+  playableIds: FrontendId[],
   state: State
 ): FrontendId | undefined => {
   // Find clips that are being deleted (for selection management)
-  const lastClipBeingDeletedIndex = clipIds.findLastIndex((clipId) =>
+  const lastClipBeingDeletedIndex = playableIds.findLastIndex((clipId) =>
     state.selectedClipsSet.has(clipId)
   );
   if (lastClipBeingDeletedIndex === -1) {
     // Only chapters were selected, keep first clip selected
-    return clipIds[0];
+    return playableIds[0];
   }
   return (
-    clipIds[lastClipBeingDeletedIndex + 1] ??
-    clipIds[lastClipBeingDeletedIndex - 1] ??
-    clipIds[0]
+    playableIds[lastClipBeingDeletedIndex + 1] ??
+    playableIds[lastClipBeingDeletedIndex - 1] ??
+    playableIds[0]
   );
 };
 
-const pressDelete = (
-  { clipIds }: Timeline,
-  state: State,
-  exec: Exec
-): State => {
+const pressDelete = (timeline: Timeline, state: State, exec: Exec): State => {
   // Handle deletion of both clips and chapters
   if (state.selectedClipsSet.size === 0) {
     return state;
   }
 
-  // Determine next clip to select (only from clips, not chapters)
-  const newSelectedClipId = clipToSelectAfterDelete(clipIds, state);
+  // Determine next item to select (a Clip or Clip Mockup, not a Chapter)
+  const newSelectedClipId = clipToSelectAfterDelete(
+    timeline.playableIds,
+    state
+  );
 
   const isCurrentClipDeleted =
     state.currentClipId && state.selectedClipsSet.has(state.currentClipId);
@@ -491,7 +490,7 @@ const pressDelete = (
     clipIds: Array.from(state.selectedClipsSet),
   });
 
-  return preloadSelectedClips(clipIds, {
+  return preloadFor(timeline, {
     ...state,
     selectedClipsSet: new Set(
       [newSelectedClipId].filter((id) => id !== undefined)
@@ -531,7 +530,7 @@ const pressArrow = (
 };
 
 const deleteClip = (
-  { clipIds }: Timeline,
+  timeline: Timeline,
   state: State,
   action: ActionOf<"delete-clip">,
   exec: Exec
@@ -541,13 +540,14 @@ const deleteClip = (
     clipIds: [action.clipId],
   });
 
-  const deletedClipIndex = clipIds.findIndex((id) => id === action.clipId);
+  const { playableIds } = timeline;
+  const deletedClipIndex = playableIds.findIndex((id) => id === action.clipId);
   const nextClip =
-    clipIds[deletedClipIndex + 1] ??
-    clipIds[deletedClipIndex - 1] ??
-    clipIds[0];
+    playableIds[deletedClipIndex + 1] ??
+    playableIds[deletedClipIndex - 1] ??
+    playableIds[0];
 
-  return preloadSelectedClips(clipIds, {
+  return preloadFor(timeline, {
     ...state,
     selectedClipsSet: new Set([nextClip].filter((id) => id !== undefined)),
     runningState:
