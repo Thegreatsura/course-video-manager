@@ -30,7 +30,6 @@ import { useContextSelector } from "use-context-selector";
 import { useRetranscribeAllClips } from "./components/transcript-word-actions";
 import { VideoEditorContext } from "./video-editor-context";
 import { editorVideoMenuGroups } from "./editor-menu";
-import { editorExportAction } from "./editor-export-action";
 import { useNewShortAction } from "./new-short-action";
 import { useConfirmDialog } from "@/features/action-menu/confirm-dialog";
 
@@ -193,9 +192,7 @@ function useEditorVideoActions(): {
     openDiagramPlayground: launch.diagramPlayground,
     rename: () => modalDispatch({ type: "rename-video-clicked" }),
     duplicate: () => modalDispatch({ type: "copy-video-clicked" }),
-    export: editorExportAction(items, () =>
-      startExportUpload(videoId, videoTitle)
-    ),
+    export: () => startExportUpload(videoId, videoTitle),
     copyTranscript: {
       onSelect: () => {
         copyTranscriptToClipboard().then(
