@@ -16,6 +16,8 @@ import {
 } from "@/services/finished-videos.server";
 import { exportHashRenameRecorded } from "@/services/export-hash-rename";
 
+const RETIRED_ANIMATIC_EXPORT = ".animatic";
+
 /**
  * Garbage-collect stale exported files for a course.
  *
@@ -34,7 +36,7 @@ import { exportHashRenameRecorded } from "@/services/export-hash-rename";
  * A Video's Export covers its Clip Mockups too (`computeVideoExportHash`),
  * so each Video's active Clip Mockups are read, one query per Version. A file
  * left behind by the retired Animatic export (`{courseId}-{hash}.animatic.mp4`)
- * names no Export Hash, so it is collected like any other stale export.
+ * is never touched.
  *
  * Returns the list of deleted file paths.
  */
@@ -94,6 +96,7 @@ export const garbageCollect = (courseId: string) =>
         const suffix = suffixes.find((s) => file.endsWith(s));
         if (!suffix) continue;
         const hash = file.slice(prefix.length, -suffix.length);
+        if (hash.endsWith(RETIRED_ANIMATIC_EXPORT)) continue;
         if (allValidHashes.has(hash)) continue;
         const filePath = yield* assertUnderFinishedVideos(
           roots,

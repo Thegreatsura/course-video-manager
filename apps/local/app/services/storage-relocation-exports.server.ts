@@ -3,9 +3,9 @@ import { Effect } from "effect";
 import { listVideosForExportHash } from "@cvm/core/services/db-export-hash-videos.server";
 import type { StorageRoots } from "@/packages/storage";
 import type { Database } from "@/services/drizzle-service.server";
-import { computeExportHash, toExportClips } from "./export-hash";
 import { exportHashRenameRecorded } from "./export-hash-rename";
 import { SIDECAR_SUFFIX } from "./export-sha256-sidecar";
+import { storedVideoExportHash } from "./stored-video-export";
 import { listFinishedVideosDirectories } from "./finished-videos.server";
 import {
   dbRead,
@@ -88,14 +88,9 @@ export const planExportRenames = (
           };
         });
         if (!touched) continue;
-        const oldHash = computeExportHash(
-          toExportClips(video.clips),
-          video.format,
-          roots
-        );
-        const newHash = computeExportHash(
-          toExportClips(after),
-          video.format,
+        const oldHash = storedVideoExportHash(video, roots);
+        const newHash = storedVideoExportHash(
+          { ...video, clips: after },
           roots
         );
         if (!oldHash || !newHash || oldHash === newHash) continue;

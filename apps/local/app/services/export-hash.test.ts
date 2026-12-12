@@ -605,11 +605,7 @@ describe("export-hash", () => {
 
       const { layer, removedFiles } = makeGCLayer({
         versions: [{ id: "v1", clips, clipMockups }],
-        filesOnDisk: [
-          `course-1-${hash}.mp4`,
-          `course-1-${clipsOnlyHash}.mp4`,
-          `course-1-${hash}.animatic.mp4`,
-        ],
+        filesOnDisk: [`course-1-${hash}.mp4`, `course-1-${clipsOnlyHash}.mp4`],
       });
 
       await Effect.runPromise(
@@ -618,8 +614,24 @@ describe("export-hash", () => {
 
       expect(removedFiles.sort()).toEqual([
         `/output/finished-videos/course-1-${clipsOnlyHash}.mp4`,
-        `/output/finished-videos/course-1-${hash}.animatic.mp4`,
       ]);
+    });
+
+    it("leaves the files of the retired Animatic export alone", async () => {
+      const { layer, removedFiles } = makeGCLayer({
+        versions: [],
+        filesOnDisk: [
+          "course-1-0123456789abcdef.animatic.mp4",
+          "course-1-0123456789abcdef.animatic.mp4.sha256",
+        ],
+      });
+
+      const deleted = await Effect.runPromise(
+        garbageCollect("course-1").pipe(Effect.provide(layer))
+      );
+
+      expect(deleted).toEqual([]);
+      expect(removedFiles).toEqual([]);
     });
   });
 });

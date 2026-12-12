@@ -322,8 +322,7 @@ export const exportClipMockupsOf = (
  * line, voice and model. The Video's `lineageId` is in it because those names
  * are relative to the lineage's own Clip Mockup directory.
  *
- * Callers that only ever see a Published Video (Publish, course.json, the
- * Storage buckets) use {@link computeExportHash}: a Video holding a Clip
+ * Callers that only ever see a Published Video (Publish, course.json) use {@link computeExportHash}: a Video holding a Clip
  * Mockup cannot be Published.
  */
 export const computeVideoExportHash = (input: {

@@ -3,11 +3,16 @@ import path from "node:path";
 import { holdingStorageWrites } from "./storage-busy";
 import { Data, Effect } from "effect";
 import { videos as videosTable } from "@cvm/core/db/schema";
-import { listVideosForExportHash } from "@cvm/core/services/db-export-hash-videos.server";
+import {
+  listVideosForExportHash,
+  type VideoForExportHash,
+} from "@cvm/core/services/db-export-hash-videos.server";
 import type { Database } from "@cvm/core/services/drizzle-service.server";
 import { clipSource } from "@/packages/clip-source";
 import { EXPORT_HASH_RENAME_MARKER } from "@/services/export-hash-rename";
-import { computeExportHash, toExportClips } from "@/services/export-hash";
+import { toExportClips } from "@/services/export-hash";
+import { exportClipMockupBlocker } from "@/services/export-timeline-plan";
+import { storedVideoExportNames } from "@/services/stored-video-export";
 import { classifyStorageFile } from "./buckets";
 import {
   cancelledOr,
@@ -60,8 +65,8 @@ export class StoragePurgeFailedError extends Data.TaggedError(
   "StoragePurgeFailedError"
 )<{ readonly bucketId: string; readonly message: string }> {}
 
-/** A regular, non-empty file (links followed): Footage an export can read. */
-const isFootageFile = async (file: string) => {
+/** A regular, non-empty file (links followed): one an export can read. */
+const isExportSource = async (file: string) => {
   const info = await nodeFs.stat(file).catch(() => null);
   return info !== null && info.isFile() && info.size > 0;
 };
@@ -73,48 +78,46 @@ const rootIsReadable = (root: string) =>
   );
 
 /**
- * Why the Footage a row stores can't be read for an export, or null when it
- * is on some reachable Storage Root (or, under no root, where it is stored).
+ * Why a file a row stores (`what`: Footage, or a Clip Mockup's frame or
+ * voice) can't be read for an export, or null when it is on some reachable Storage Root (or, under no root, where it is stored).
  * Only reads.
  */
-const footageProblem = async (
+const sourceProblem = async (
+  what: string,
   stored: string,
   roots: StorageRoots
 ): Promise<string | null> => {
   const relative = rootRelativePath(stored, roots);
   if (relative === null) {
-    return (await isFootageFile(stored))
+    return (await isExportSource(stored))
       ? null
-      : `Footage not found: ${stored}`;
+      : `${what} not found: ${stored}`;
   }
   for (const root of roots) {
-    if (await isFootageFile(path.join(root, relative))) return null;
+    if (await isExportSource(path.join(root, relative))) return null;
   }
   const offline: string[] = [];
   for (const root of roots) {
     if (!(await rootIsReadable(root))) offline.push(rootLabel(root));
   }
   return offline.length === 0
-    ? `Footage not found on any Storage Root: ${relative}`
-    : `Footage not found (${offline.join(", ")} offline?): ${relative}`;
+    ? `${what} not found on any Storage Root: ${relative}`
+    : `${what} not found (${offline.join(", ")} offline?): ${relative}`;
 };
-
-type VideoForPurge = Awaited<
-  ReturnType<typeof listVideosForExportHash>
->[number];
 
 /**
  * Why this Video could not be exported again, or null when it can: every
  * file its live Clips are drawn from (an OBS Clip's Footage, a CVM-recorder
- * Clip's camera, screen and mic) is found. A Video with no Clips has nothing
- * to export from.
+ * Clip's camera, screen and mic) is found, and every active Clip Mockup is
+ * voiced with its frame and voice found. A Video with neither has nothing to
+ * export from.
  */
 const reexportProblem = async (
-  video: VideoForPurge,
+  video: VideoForExportHash,
   roots: StorageRoots,
   checked: Map<string, string | null>
 ): Promise<string | null> => {
-  if (video.clips.length === 0) {
+  if (video.clips.length === 0 && video.clipMockups.length === 0) {
     return "it has no Clips, so it can't be exported again";
   }
   for (const clip of toExportClips(video.clips)) {
@@ -127,25 +130,30 @@ const reexportProblem = async (
           );
     for (const stored of files) {
       if (!checked.has(stored)) {
-        checked.set(stored, await footageProblem(stored, roots));
+        checked.set(stored, await sourceProblem("Footage", stored, roots));
       }
       const problem = checked.get(stored);
       if (problem) return problem;
     }
   }
+  const unvoiced = exportClipMockupBlocker(video.clipMockups);
+  if (unvoiced !== null) return unvoiced;
+  for (const [index, mockup] of video.clipMockups.entries()) {
+    const files = [
+      { what: "frame", name: mockup.imagePath },
+      { what: "voice", name: mockup.audioPath },
+    ];
+    for (const { what, name } of files) {
+      if (name === null) continue;
+      const problem = await sourceProblem(
+        `Clip Mockup ${index + 1}'s ${what}`,
+        path.posix.join(STORAGE_FOLDERS.clipMockups, video.lineageId, name),
+        roots
+      );
+      if (problem) return problem;
+    }
+  }
   return null;
-};
-
-/** The names in `finished-videos/` that are each Video's export. */
-const exportNamesOf = (video: VideoForPurge, roots: StorageRoots) => {
-  const hash = computeExportHash(
-    toExportClips(video.clips),
-    video.format,
-    roots
-  );
-  const names = [`${video.id}.mp4`];
-  if (hash) names.push(`${video.courseId ?? video.id}-${hash}.mp4`);
-  return names;
 };
 
 /** One file of the bucket on one root, and the Exported Video it goes with. */
@@ -265,9 +273,9 @@ export const purgeExportedVideos = (opts: {
     return yield* Effect.tryPromise({
       try: async (): Promise<StoragePurgeResult> => {
         const titleOf = new Map(titles.map((t) => [t.id, t.title]));
-        const namedBy = new Map<string, VideoForPurge[]>();
+        const namedBy = new Map<string, VideoForExportHash[]>();
         for (const video of videos) {
-          for (const name of exportNamesOf(video, roots)) {
+          for (const name of storedVideoExportNames(video, roots)) {
             namedBy.set(name, [...(namedBy.get(name) ?? []), video]);
           }
         }
@@ -331,7 +339,7 @@ export const purgeExportedVideos = (opts: {
         // Which Videos can be exported again: only theirs go.
         const checked = new Map<string, string | null>();
         const problemOf = new Map<string, string | null>();
-        const videoProblem = async (video: VideoForPurge) => {
+        const videoProblem = async (video: VideoForExportHash) => {
           if (!problemOf.has(video.id)) {
             problemOf.set(
               video.id,
