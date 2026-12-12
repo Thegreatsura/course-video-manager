@@ -9,7 +9,7 @@ import {
 import { listVideosForExportHash } from "@cvm/core/services/db-export-hash-videos.server";
 import type { Database } from "@cvm/core/services/drizzle-service.server";
 import { eq, isNotNull } from "drizzle-orm";
-import { computeExportHash, toExportClips } from "@/services/export-hash";
+import { storedVideoExportNames } from "@/services/stored-video-export";
 import {
   assignStorageBuckets,
   type StorageOwnership,
@@ -133,21 +133,12 @@ export const loadStorageOwnership = (
 
       const input: StorageOwnershipInput = {
         courses,
-        videos: videos.map((video) => {
-          const hash = computeExportHash(
-            toExportClips(video.clips),
-            video.format,
-            roots
-          );
-          const names = [`${video.id}.mp4`];
-          if (hash) names.push(`${video.courseId ?? video.id}-${hash}.mp4`);
-          return {
-            id: video.id,
-            courseId: video.courseId,
-            format: video.format,
-            exportNames: names,
-          };
-        }),
+        videos: videos.map((video) => ({
+          id: video.id,
+          courseId: video.courseId,
+          format: video.format,
+          exportNames: storedVideoExportNames(video, roots),
+        })),
         footageUses,
         keptFootage: [
           ...calibrationRows.flatMap((c) =>

@@ -14,7 +14,7 @@ import {
 import type { Database } from "@/services/drizzle-service.server";
 import type { StorageRoots } from "@/packages/storage";
 import { listVideosForExportHash } from "@cvm/core/services/db-export-hash-videos.server";
-import { computeExportHash, toExportClips } from "./export-hash";
+import { storedVideoExportHash } from "./stored-video-export";
 import { EXPORT_HASH_RENAME_MARKER } from "./export-hash-rename";
 import { applyRelocation, planRelocation } from "./storage-relocation.server";
 
@@ -170,7 +170,7 @@ const currentHash = async (videoId: string) => {
   const video = (await listVideosForExportHash(db())).find(
     (v) => v.id === videoId
   )!;
-  return computeExportHash(toExportClips(video.clips), video.format, roots);
+  return storedVideoExportHash(video, roots);
 };
 
 const plan = () =>
@@ -274,6 +274,33 @@ describe("storage relocation", () => {
       again.exportRenames,
       again.problems,
     ]).toEqual([[], [], [], []]);
+  });
+
+  it("renames the Export of a Video holding Clip Mockups", async () => {
+    const { video } = await seed();
+    await testDb.insert(schema.clipMockups).values({
+      videoId: video.id,
+      line: "A planned line",
+      imagePath: "frame.png",
+      audioPath: "line.wav",
+      durationSeconds: 2,
+      order: "a1",
+    });
+    const exportAt = async () =>
+      path.join(
+        d,
+        "finished-videos",
+        `${video.id}-${await currentHash(video.id)}.mp4`
+      );
+    const before = await exportAt();
+    write(before, "part-filmed");
+
+    await run(applyRelocation(db(), await plan(), roots));
+
+    const after = await exportAt();
+    expect(after).not.toBe(before);
+    expect(fs.existsSync(before)).toBe(false);
+    expect(fs.readFileSync(after, "utf8")).toBe("part-filmed");
   });
 
   it("bumps the Rev of a Video whose footage it moves", async () => {
